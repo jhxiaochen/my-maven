@@ -1,11 +1,15 @@
 # WorldEdit Maven
 
-Static Maven repository hosting rebuilt **WorldEdit 6.1.11 Forge** platform jars for
+Static Maven repository hosting rebuilt **WorldEdit Forge** platform jars for
 Minecraft 1.12.2, taken from the fork at
 [DollanITH/WorldEdit](https://github.com/DollanITH/WorldEdit).
 
-The only change in this fork is the buildable height range: `HeightManager` extends the
-minimum and maximum Y of a world, and `MixinForgeWorld` forwards `getMinY`/`getMaxY` to it.
+Latest build: `6.1.2-dev-89322ee1` (base version 6.1.2, fork commit `89322ee1`). It adds
+block-state property support — `//set minecraft:trapdoor[waterlogged=true]` parses, and the
+properties survive `//copy` / `//paste` / `//stack` — plus block-state suggestion hooks on
+the `World` interface and parametric command bindings. Older builds carry only the fork's
+height-range extension: `HeightManager` extends the minimum and maximum Y of a world, and
+`MixinForgeWorld` forwards `getMinY`/`getMaxY` to it.
 
 ## License
 
@@ -34,7 +38,7 @@ repositories {
 
 dependencies {
     // Compile-time only: the jar is MCP-named, do not remap it.
-    flatCompileOnly 'dev.xy177.worldedit:worldedit-forge-mc1.12.2:6.1.11-dev-4fdf351e'
+    flatCompileOnly 'dev.xy177.worldedit:worldedit-forge-mc1.12.2:6.1.2-dev-89322ee1'
 }
 ```
 
@@ -51,18 +55,20 @@ Every build gets a version of the form `<base>-dev-<commit>`:
 
 ```
 6.1.11-dev-4fdf351e    WorldEdit 6.1.11, fork commit 4fdf351e
-6.1.11-dev-9c2a71b0    a later fork commit
+6.1.2-dev-89322ee1     WorldEdit 6.1.2,  fork commit 89322ee1
 ```
 
 Publish a new build with:
 
 ```powershell
-.\publish.ps1 -Jar "E:\WorldEdit\we\worldedit-forge\build\libs\worldedit-forge-mc1.12.2-6.1.11-dev.jar"
+.\publish.ps1 -Jar "E:\WorldEdit\we\worldedit-forge\build\libs\worldedit-forge-mc1.12.2-6.1.2-dev.jar" -BaseVersion "6.1.2"
 ```
 
-The script reads the fork's current `HEAD` for the version suffix, writes the POM with the
-commit and build date, and copies the jar into the matching directory. Pass `-Version` to
-override the suffix when the jar was built from a different commit than `HEAD`.
+`-BaseVersion` must match the `version` in the fork's `build.gradle` (it is `6.1.11` by
+default, so a 6.1.2 build needs it passed explicitly). The script reads the fork's current
+`HEAD` for the version suffix, writes the POM with the commit and build date, and copies
+the jar into the matching directory. Pass `-Version` to override the suffix when the jar
+was built from a different commit than `HEAD`.
 
 Old version directories stay in place so that consumers pinned to an earlier commit
 continue to resolve.
@@ -71,6 +77,9 @@ continue to resolve.
 
 ```
 maven/dev/xy177/worldedit/worldedit-forge-mc1.12.2/
+  6.1.2-dev-89322ee1/
+    worldedit-forge-mc1.12.2-6.1.2-dev-89322ee1.jar
+    worldedit-forge-mc1.12.2-6.1.2-dev-89322ee1.pom
   6.1.11-dev-4fdf351e/
     worldedit-forge-mc1.12.2-6.1.11-dev-4fdf351e.jar
     worldedit-forge-mc1.12.2-6.1.11-dev-4fdf351e.pom
