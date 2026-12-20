@@ -1,89 +1,143 @@
-# WorldEdit Maven
+# my-maven
 
-Static Maven repository hosting rebuilt **WorldEdit Forge** platform jars for
-Minecraft 1.12.2, taken from the fork at
-[DollanITH/WorldEdit](https://github.com/DollanITH/WorldEdit).
+Static Maven repository for rebuilt Minecraft 1.12.2 / Forge artifacts.
+Everything is served from the `gh-pages` branch at:
 
-Latest build: `6.1.2-dev-89322ee1` (base version 6.1.2, fork commit `89322ee1`). It adds
-block-state property support — `//set minecraft:trapdoor[waterlogged=true]` parses, and the
-properties survive `//copy` / `//paste` / `//stack` — plus block-state suggestion hooks on
-the `World` interface and parametric command bindings. Older builds carry only the fork's
-height-range extension: `HeightManager` extends the minimum and maximum Y of a world, and
-`MixinForgeWorld` forwards `getMinY`/`getMaxY` to it.
+```
+https://jhxiaochen.github.io/my-maven/
+```
 
-## License
+Plain HTTP, no authentication, no token — any build can resolve it.
 
-WorldEdit as a whole is licensed under the **GNU General Public License v3.0**, and new
-contributions are licensed under the **GNU Lesser General Public License v3.0**. The
-original `LICENSE.txt` of the upstream project applies unchanged; this repository only
-redistributes built artifacts.
+## Artifacts
 
-- Upstream source: https://github.com/EngineHub/WorldEdit
-- Corresponding source of these builds (modified version, remapped to SRG names):
-  https://github.com/DollanITH/WorldEdit
-- GPLv3 text: https://www.gnu.org/licenses/gpl-3.0.html
+| Coordinate | What it is | Details |
+| --- | --- | --- |
+| `dev.xy177.worldedit:worldedit-forge-mc1.12.2` | WorldEdit Forge platform module from the height-extended / block-state fork | [docs/worldedit.md](docs/worldedit.md) |
 
-Each artifact is a **modified version** of WorldEdit. Its POM records the exact fork
-commit and build date under `worldedit.fork.commit` / `worldedit.fork.build.date`.
-
-## Coordinates
+## Consuming
 
 ```groovy
 repositories {
     maven {
-        name = 'DollanWorldEdit'
+        name = 'MyMaven'
         url = 'https://jhxiaochen.github.io/my-maven/'
     }
 }
 
 dependencies {
-    // Compile-time only: the jar is MCP-named, do not remap it.
-    flatCompileOnly 'dev.xy177.worldedit:worldedit-forge-mc1.12.2:6.1.2-dev-89322ee1'
+    // Remapped (SRG) artifact: let Unimined remap it into development mappings.
+    modCompileOnly 'dev.xy177.worldedit:worldedit-forge-mc1.12.2:6.1.2-dev-89322ee1'
+    // Already dev-mapped artifact: remapping it again would break the names.
+    // flatCompileOnly 'dev.xy177.worldedit:worldedit-forge-mc1.12.2:6.1.2-dev-89322ee1'
 }
 ```
 
-`flatCompileOnly` is the configuration used by the consuming projects, so that Unimined
-does not attempt to remap this already-built dev jar.
+Every published POM declares no dependencies, so these artifacts never drag
+transitive mods into a consumer's classpath. They are compile-time only; the
+matching mod still has to be installed at runtime.
+
+## Publishing
+
+### From any machine or CI (no local clone required)
+
+`tools/publish.ps1` shallow-clones the repository into a temporary directory,
+stages the artifact, commits and pushes, then deletes the clone. Nothing is read
+from or written to a working copy on the publishing machine, so it behaves the
+same on every device.
+
+```powershell
+.\tools\publish.ps1 -Jar D:\build\depthsupdate-1.12.2-1.0.0.jar `
+    -Group sayys.depthsupdate -Artifact depthsupdate -Version 1.12.2-1.0.0 `
+    -Name "Depths Update" -Url https://github.com/DollanITH/Depths-Update `
+    -License "GNU Affero General Public License v3.0" `
+    -LicenseUrl https://www.gnu.org/licenses/agpl-3.0.html -Developer DollanITH
+```
+
+The push lands on `main`; `.github/workflows/publish.yml` then validates the
+layout and deploys `maven/` to `gh-pages`.
+
+Useful switches:
+
+| Switch | Effect |
+| --- | --- |
+| `-Local` | Stage into the checkout this repository already is, do not push |
+| `-RepoPath <dir>` | Work in an existing checkout instead of a temporary clone |
+| `-NoPush` | Stage but skip commit/push (inspect the result first) |
+| `-MetadataOnly` | Rewrite `maven-metadata.xml` for every staged artifact |
+| `-Force` | Overwrite a coordinate that already exists |
+| `-KeepTemp` | Keep the temporary clone for inspection |
+| `-RepoUrl <url>` | Clone from another remote, e.g. `https://x-access-token:$TOKEN@github.com/jhxiaochen/my-maven.git` in CI |
+
+From GitHub Actions in a project repository, grant the token access to this
+repository and pass it through `-RepoUrl`:
+
+```yaml
+- name: Publish to my-maven
+  shell: pwsh
+  run: |
+    ./tools/publish.ps1 -Jar build/libs/depthsupdate-1.12.2-1.0.0.jar `
+      -Group sayys.depthsupdate -Artifact depthsupdate -Version 1.12.2-1.0.0 `
+      -RepoUrl https://x-access-token:${{ secrets.MY_MAVEN_TOKEN }}@github.com/jhxiaochen/my-maven.git
+```
+
+`-Version` is mandatory for new projects. `-Commit` and `-BaseVersion` only
+exist to build the WorldEdit `<base>-dev-<commit>` naming scheme.
+
+### Why not Gradle `maven-publish`?
+
+The build projects declare their embedded/bundled mods as `implementation`
+(`embed` / `contain` extend it), and `components.java` copies those into the
+POM. Consumers would then have to resolve `curse.maven:` and `modrinth:`
+coordinates just to compile. Staging the built jar with this script keeps the
+POM dependency-free, which is what a compile-only mod artifact should be.
+
+## Layout
+
+```
+maven/<group as path>/<artifact>/
+  maven-metadata.xml
+  <version>/
+    <artifact>-<version>.jar
+    <artifact>-<version>.jar.sha1
+    <artifact>-<version>.pom
+    <artifact>-<version>.pom.sha1
+```
+
+`maven-metadata.xml` lists every staged version so IDEs and version lookups can
+see them without downloading the directory listing. `.sha1` files are what
+Gradle and Maven verify against.
 
 ## Version policy
 
-A built jar is never uploaded twice under the same coordinate. Maven assumes immutability,
-and both Gradle and the local Maven cache will keep serving a stale artifact if a
-coordinate is overwritten.
+A coordinate is never republished. Maven assumes immutability and both Gradle and
+the local Maven cache will keep serving a stale artifact if a coordinate is
+overwritten. Bump the version, or the build silently keeps resolving the old jar;
+`tools/publish.ps1` refuses to overwrite unless `-Force` is passed.
 
-Every build gets a version of the form `<base>-dev-<commit>`:
+The WorldEdit builds use `<base>-dev-<commit>`, for example
+`6.1.11-dev-4fdf351e`. Those strings do not sort numerically, so prefer exact
+coordinates over ranges or `latest` — the numeric prefix is only used to order
+`maven-metadata.xml`.
 
-```
-6.1.11-dev-4fdf351e    WorldEdit 6.1.11, fork commit 4fdf351e
-6.1.2-dev-89322ee1     WorldEdit 6.1.2,  fork commit 89322ee1
-```
+Removing a version takes two steps: delete `<version>/` from `maven/` on `main`
+and push, then delete the same directory from `gh-pages`, because the deploy step
+runs with `keep_files: true` and never removes files by itself.
 
-Publish a new build with:
+## Layout validation
+
+CI refuses to deploy when a `.pom` has no matching `.jar`. Run the same check
+locally before pushing:
 
 ```powershell
-.\publish.ps1 -Jar "E:\WorldEdit\we\worldedit-forge\build\libs\worldedit-forge-mc1.12.2-6.1.2-dev.jar" -BaseVersion "6.1.2"
+Get-ChildItem maven -Recurse -Filter *.pom | ForEach-Object {
+    $jar = $_.FullName -replace '\.pom$', '.jar'
+    if (-not (Test-Path -LiteralPath $jar)) { Write-Warning "missing jar: $jar" }
+}
 ```
 
-`-BaseVersion` must match the `version` in the fork's `build.gradle` (it is `6.1.11` by
-default, so a 6.1.2 build needs it passed explicitly). The script reads the fork's current
-`HEAD` for the version suffix, writes the POM with the commit and build date, and copies
-the jar into the matching directory. Pass `-Version` to override the suffix when the jar
-was built from a different commit than `HEAD`.
+## License
 
-Old version directories stay in place so that consumers pinned to an earlier commit
-continue to resolve.
-
-## Contents
-
-```
-maven/dev/xy177/worldedit/worldedit-forge-mc1.12.2/
-  6.1.2-dev-89322ee1/
-    worldedit-forge-mc1.12.2-6.1.2-dev-89322ee1.jar
-    worldedit-forge-mc1.12.2-6.1.2-dev-89322ee1.pom
-  6.1.11-dev-4fdf351e/
-    worldedit-forge-mc1.12.2-6.1.11-dev-4fdf351e.jar
-    worldedit-forge-mc1.12.2-6.1.11-dev-4fdf351e.pom
-```
-
-The repository is served from the `gh-pages` branch. `.github/workflows/publish.yml`
-publishes the `maven/` directory on every push that touches it, and on manual dispatch.
+Each artifact keeps its own upstream license; see the per-artifact document and
+the POM of the version in question. This repository only redistributes built
+artifacts.

@@ -1,5 +1,9 @@
-name: Publish WorldEdit Maven
+name: Publish Maven
 
+# 三处触发：
+#   - 任何改动 maven/ 的推送（常规发布路径，tools/publish.ps1 推的提交会命中这里）
+#   - v* tag（手工打版本时）
+#   - 手动 dispatch
 on:
   workflow_dispatch:
   push:
@@ -7,6 +11,7 @@ on:
     paths:
       - 'maven/**'
       - '.github/workflows/publish.yml'
+    tags: [ 'v*' ]
 
 permissions:
   contents: write
@@ -18,11 +23,34 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v7
 
-      - name: Publish artifact to gh-pages
+      # 每个 .pom 都必须有同名 .jar，否则不要覆盖线上站点。
+      - name: Validate layout
+        run: |
+          set -e
+          fail=0
+          while IFS= read -r pom; do
+            jar="${pom%.pom}.jar"
+            if [ ! -f "$jar" ]; then
+              echo "::error::missing jar for $pom"
+              fail=1
+            fi
+          done < <(find maven -name '*.pom')
+          exit $fail
+
+      # Jekyll 会跳过 _ 开头路径，二进制仓库也不需要站点构建。
+      - name: Disable Jekyll
+        run: touch maven/.nojekyll
+
+      # keep_files 保留 gh-pages 上已有的版本目录，发布只增量追加。
+      # 代价：从 main 的 maven/ 里删掉的版本不会自动从 gh-pages 消失，要单独清理。
+      # force：gh-pages 是纯产物分支，peaceiris 在临时目录重新 init 提交，
+      # 与远端历史没有共同祖先，普通 push 会判成 non-fast-forward。
+      - name: Deploy to gh-pages
         uses: peaceiris/actions-gh-pages@v4
         with:
           github_token: ${{ secrets.GITHUB_TOKEN }}
           publish_dir: ./maven
           publish_branch: gh-pages
-          keep_files: false
+          keep_files: true
+          force: true
           commit_message: 'deploy: ${{ github.sha }}'
