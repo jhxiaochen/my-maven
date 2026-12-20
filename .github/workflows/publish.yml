@@ -37,6 +37,50 @@ jobs:
           done < <(find maven -name '*.pom')
           exit $fail
 
+      # 各发布端只负责放 jar/pom；maven-metadata.xml 统一在这里按目录重建，
+      # 保证多版本共存时 <versions>/<latest> 正确，并且不会留下过期的校验和文件。
+      - name: Rebuild maven-metadata.xml
+        run: |
+          python3 - <<'PY'
+          import pathlib, re, datetime
+          root = pathlib.Path('maven')
+
+          def version_key(v):
+              m = re.match(r'^(\d+(?:\.\d+)*)', v)
+              if not m:
+                  return (0,)
+              parts = [int(x) for x in m.group(1).split('.')][:4]
+              return tuple(parts + [0] * (4 - len(parts)))
+
+          artifacts = {p.parent.parent for p in root.rglob('*.pom')}
+          for art in sorted(artifacts):
+              artifact = art.name
+              versions = [d for d in art.iterdir()
+                          if d.is_dir() and (d / f'{artifact}-{d.name}.pom').is_file()]
+              if not versions:
+                  continue
+              versions.sort(key=lambda d: version_key(d.name))
+              latest = max(versions, key=lambda d: d.stat().st_mtime).name
+              group = art.parent.relative_to(root).as_posix().replace('/', '.')
+              lines = ['<?xml version="1.0" encoding="UTF-8"?>',
+                       '<metadata>',
+                       f'  <groupId>{group}</groupId>',
+                       f'  <artifactId>{artifact}</artifactId>',
+                       '  <versioning>',
+                       f'    <latest>{latest}</latest>',
+                       f'    <release>{latest}</release>',
+                       '    <versions>']
+              lines += [f'      <version>{d.name}</version>' for d in versions]
+              lines += ['    </versions>',
+                        f'    <lastUpdated>{datetime.datetime.now(datetime.timezone.utc):%Y%m%d%H%M%S}</lastUpdated>',
+                        '  </versioning>',
+                        '</metadata>']
+              (art / 'maven-metadata.xml').write_text('\n'.join(lines) + '\n', encoding='utf-8')
+              for stale in art.glob('maven-metadata.xml.*'):
+                  stale.unlink()
+              print(f'metadata: {group}:{artifact} -> {latest}')
+          PY
+
       # Jekyll 会跳过 _ 开头路径，二进制仓库也不需要站点构建。
       - name: Disable Jekyll
         run: touch maven/.nojekyll

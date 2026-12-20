@@ -39,58 +39,64 @@ matching mod still has to be installed at runtime.
 
 ## Publishing
 
-### From any machine or CI (no local clone required)
+### From a mod project (Gradle)
 
-`tools/publish.ps1` shallow-clones the repository into a temporary directory,
-stages the artifact, commits and pushes, then deletes the clone. Nothing is read
-from or written to a working copy on the publishing machine, so it behaves the
-same on every device.
+Projects stage their own artifact with `maven-publish` and push the result here.
+The publishing machine never needs a clone of this repository: the push task
+clones it into the project's `build/mymaven-work`, copies the staged tree over
+`maven/`, commits and pushes.
+
+Depths-Update implements this in `gradle/scripts/publish-mymaven.gradle`:
 
 ```powershell
-.\tools\publish.ps1 -Jar D:\build\depthsupdate-1.12.2-1.0.0.jar `
-    -Group sayys.depthsupdate -Artifact depthsupdate -Version 1.12.2-1.0.0 `
-    -Name "Depths Update" -Url https://github.com/DollanITH/Depths-Update `
-    -License "GNU Affero General Public License v3.0" `
-    -LicenseUrl https://www.gnu.org/licenses/agpl-3.0.html -Developer DollanITH
+./gradlew publishMyMavenPublicationToMyMavenStageRepository -Ppublish_to_mymaven=true   # stage into build/mymaven
+./gradlew publishToMyMaven -Ppublish_to_mymaven=true                                   # stage + push
 ```
 
-The push lands on `main`; `.github/workflows/publish.yml` then validates the
-layout and deploys `maven/` to `gh-pages`.
+Coordinates come from `root_package` / `mod_id` / `mod_version`, and the published
+artifact is the `remapJar` output (SRG names), so consumers use `modCompileOnly`.
+Credentials are read from `-PmymavenToken=...`, then `MY_MAVEN_TOKEN`, otherwise
+the local git credential helper is used.
 
-Useful switches:
-
-| Switch | Effect |
-| --- | --- |
-| `-Local` | Stage into the checkout this repository already is, do not push |
-| `-RepoPath <dir>` | Work in an existing checkout instead of a temporary clone |
-| `-NoPush` | Stage but skip commit/push (inspect the result first) |
-| `-MetadataOnly` | Rewrite `maven-metadata.xml` for every staged artifact |
-| `-Force` | Overwrite a coordinate that already exists |
-| `-KeepTemp` | Keep the temporary clone for inspection |
-| `-RepoUrl <url>` | Clone from another remote, e.g. `https://x-access-token:$TOKEN@github.com/jhxiaochen/my-maven.git` in CI |
-
-From GitHub Actions in a project repository, grant the token access to this
-repository and pass it through `-RepoUrl`:
+In GitHub Actions:
 
 ```yaml
 - name: Publish to my-maven
-  shell: pwsh
-  run: |
-    ./tools/publish.ps1 -Jar build/libs/depthsupdate-1.12.2-1.0.0.jar `
-      -Group sayys.depthsupdate -Artifact depthsupdate -Version 1.12.2-1.0.0 `
-      -RepoUrl https://x-access-token:${{ secrets.MY_MAVEN_TOKEN }}@github.com/jhxiaochen/my-maven.git
+  run: ./gradlew publishToMyMaven -Ppublish_to_mymaven=true
+  env:
+    MY_MAVEN_TOKEN: ${{ secrets.MY_MAVEN_TOKEN }}
 ```
 
-`-Version` is mandatory for new projects. `-Commit` and `-BaseVersion` only
-exist to build the WorldEdit `<base>-dev-<commit>` naming scheme.
+`MY_MAVEN_TOKEN` must be a personal access token with `contents: write` on
+`jhxiaochen/my-maven`.
 
-### Why not Gradle `maven-publish`?
+### Ad-hoc jars (no Gradle project)
 
-The build projects declare their embedded/bundled mods as `implementation`
-(`embed` / `contain` extend it), and `components.java` copies those into the
-POM. Consumers would then have to resolve `curse.maven:` and `modrinth:`
-coordinates just to compile. Staging the built jar with this script keeps the
-POM dependency-free, which is what a compile-only mod artifact should be.
+`publish.ps1` stages a single jar with a generated POM. It is used for the
+rebuilt WorldEdit jars, which have no Gradle project of their own:
+
+```powershell
+.\publish.ps1 -Jar <path> -Group <group> -Artifact <artifact> -Version <version> `
+    -Name <name> -Url <project url> -License <license> -LicenseUrl <license url>
+```
+
+| Switch | Effect |
+| --- | --- |
+| *(none)* | Clone into a temporary directory, stage, commit and push |
+| `-Local` | Stage into this checkout and do not push |
+| `-RepoPath <dir>` | Work in an existing checkout instead of a temporary clone |
+| `-NoPush` | Stage but skip commit/push |
+| `-MetadataOnly` | Rewrite `maven-metadata.xml` for every staged artifact |
+| `-Force` | Overwrite a coordinate that already exists |
+| `-KeepTemp` | Keep the temporary clone for inspection |
+
+### Why the POM has no dependencies
+
+The mod builds declare embedded/bundled mods as `implementation` (`embed` /
+`contain` extend it), and `components.java` would copy those into the POM.
+Consumers would then have to resolve `curse.maven:` and `modrinth:` coordinates
+just to compile. Both publishing paths therefore emit a POM with no
+`<dependencies>` at all, which is what a compile-only mod artifact should be.
 
 ## Layout
 
@@ -99,21 +105,21 @@ maven/<group as path>/<artifact>/
   maven-metadata.xml
   <version>/
     <artifact>-<version>.jar
-    <artifact>-<version>.jar.sha1
     <artifact>-<version>.pom
-    <artifact>-<version>.pom.sha1
+    <artifact>-<version>.{md5,sha1,sha256,sha512}
 ```
 
-`maven-metadata.xml` lists every staged version so IDEs and version lookups can
-see them without downloading the directory listing. `.sha1` files are what
-Gradle and Maven verify against.
+`maven-metadata.xml` is rebuilt by `.github/workflows/publish.yml` on every
+deploy from the version directories that are actually present, so it always
+lists every version and never carries a stale checksum file.
 
 ## Version policy
 
 A coordinate is never republished. Maven assumes immutability and both Gradle and
 the local Maven cache will keep serving a stale artifact if a coordinate is
 overwritten. Bump the version, or the build silently keeps resolving the old jar;
-`tools/publish.ps1` refuses to overwrite unless `-Force` is passed.
+`publish.ps1` refuses to overwrite unless `-Force` is passed, and Gradle's
+publishing task will simply produce an identical tree that has nothing to commit.
 
 The WorldEdit builds use `<base>-dev-<commit>`, for example
 `6.1.11-dev-4fdf351e`. Those strings do not sort numerically, so prefer exact
