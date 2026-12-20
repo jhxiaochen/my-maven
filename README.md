@@ -90,6 +90,18 @@ rebuilt WorldEdit jars, which have no Gradle project of their own:
 | `-Force` | Overwrite a coordinate that already exists |
 | `-KeepTemp` | Keep the temporary clone for inspection |
 
+### From this repository's Actions tab (no secret at all)
+
+`Build and publish mod` builds a public mod repository on a GitHub runner and
+commits the result here. It only uses the built-in `GITHUB_TOKEN`, so there is
+nothing to configure: open **Actions → Build and publish mod → Run workflow** and
+fill in the repository, ref, groupId, artifactId and (optionally) version. Leave
+`version` empty to read `mod_version` from the project's `gradle.properties`.
+
+The source project must already apply its `gradle/scripts/publish-mymaven.gradle`
+so the staging task exists; the workflow discovers the task name automatically.
+Pushing to `main` then triggers the regular `Publish Maven` deploy.
+
 ### Why the POM has no dependencies
 
 The mod builds declare embedded/bundled mods as `implementation` (`embed` /

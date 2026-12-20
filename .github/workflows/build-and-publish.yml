@@ -1,0 +1,139 @@
+name: Build and publish mod
+
+# 在 my-maven 自己的仓库里手动触发：拉取公开的模组源码、构建、暂存、提交、部署。
+# 整条链路都在本仓库内完成，只用内置 GITHUB_TOKEN，不需要任何 PAT / secret。
+on:
+  workflow_dispatch:
+    inputs:
+      repository:
+        description: '要构建的公开仓库（owner/repo）'
+        required: true
+        default: 'DollanITH/Depths-Update'
+      ref:
+        description: '分支、tag 或提交 SHA'
+        required: true
+        default: 'main'
+      group:
+        description: 'Maven groupId'
+        required: true
+        default: 'sayys.depthsupdate'
+      artifact:
+        description: 'Maven artifactId'
+        required: true
+        default: 'depthsupdate'
+      version:
+        description: 'Maven 版本；留空则读取源码 gradle.properties 的 mod_version'
+        required: false
+        default: ''
+      project_dir:
+        description: 'Gradle 工程在仓库内的相对路径（根目录留空）'
+        required: false
+        default: ''
+
+permissions:
+  contents: write
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout this repository
+        uses: actions/checkout@v7
+
+      - name: Set up JDK
+        uses: actions/setup-java@v5
+        with:
+          java-version: '25'
+          distribution: 'temurin'
+
+      - uses: gradle/actions/setup-gradle@v6
+        with:
+          gradle-version: 9.7.1
+        name: Set up Gradle
+
+      - name: Resolve inputs
+        id: inputs
+        shell: bash
+        run: |
+          set -euo pipefail
+          git clone --depth 1 --branch "${{ github.event.inputs.ref }}" \
+            "https://github.com/${{ github.event.inputs.repository }}.git" source
+          if [ ! -d "source/${{ github.event.inputs.project_dir }}" ]; then
+            echo "::error::project_dir 不存在"; exit 1
+          fi
+
+          version="${{ github.event.inputs.version }}"
+          if [ -z "$version" ]; then
+            version="$(grep -E '^mod_version=' "source/${{ github.event.inputs.project_dir }}/gradle.properties" | cut -d= -f2- | tr -d '\r')"
+            echo "从 gradle.properties 读取到 mod_version=$version"
+          fi
+          if [ -z "$version" ]; then
+            echo "::error::无法确定版本号"; exit 1
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+          # 同名版本目录已存在时拒绝覆盖，Maven 坐标不可变。
+          group_path="$(echo '${{ github.event.inputs.group }}' | tr '.' '/')"
+          coord_dir="maven/$group_path/${{ github.event.inputs.artifact }}/$version"
+          if [ -d "$coord_dir" ]; then
+            echo "::error::坐标 ${{ github.event.inputs.group }}:${{ github.event.inputs.artifact }}:$version 已存在，请提升版本号"
+            exit 1
+          fi
+
+      - name: Grant execute permission
+        run: chmod +x "source/${{ github.event.inputs.project_dir }}/gradlew"
+
+      - name: Read publication task name
+        id: task
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "source/${{ github.event.inputs.project_dir }}"
+          task="$(./gradlew -q tasks --all --console=plain 2>/dev/null \
+            | grep -oE 'publish[A-Za-z]*PublicationTo[A-Za-z]*Repository' \
+            | grep -v MavenLocal || true)"
+          if [ -z "$task" ]; then
+            echo "::error::源码里没有 maven-publish 的发布任务（需要 apply gradle/scripts/publish-mymaven.gradle）"
+            exit 1
+          fi
+          echo "name=$task" >> "$GITHUB_OUTPUT"
+
+      - name: Stage artifacts
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "source/${{ github.event.inputs.project_dir }}"
+          ./gradlew "${{ steps.task.outputs.name }}" -Ppublish_to_mymaven=true --console=plain
+
+      - name: Copy into maven/
+        shell: bash
+        run: |
+          set -euo pipefail
+          src="source/${{ github.event.inputs.project_dir }}/build/mymaven"
+          if [ ! -d "$src" ]; then
+            echo "::error::未生成 build/mymaven"; exit 1
+          fi
+          mkdir -p maven
+          rsync -a --exclude 'maven-metadata.xml*' "$src/" maven/
+
+      - name: Commit and push to main
+        run: |
+          git config user.name  "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add maven
+          if git diff --cached --quiet; then
+            echo "没有需要提交的改动"; exit 1
+          fi
+          git commit -m "Publish ${{ github.event.inputs.group }}:${{ github.event.inputs.artifact }}:${{ steps.inputs.outputs.version }}"
+          git push origin HEAD:main
+
+      - name: Summary
+        if: always()
+        run: |
+          {
+            echo "### 已发布"
+            echo '```'
+            echo "modCompileOnly '${{ github.event.inputs.group }}:${{ github.event.inputs.artifact }}:${{ steps.inputs.outputs.version }}'"
+            echo '```'
+            echo "部署地址：https://jhxiaochen.github.io/my-maven/"
+          } >> "$GITHUB_STEP_SUMMARY"
