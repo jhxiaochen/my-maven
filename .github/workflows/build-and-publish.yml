@@ -83,27 +83,28 @@ jobs:
       - name: Grant execute permission
         run: chmod +x "source/${{ github.event.inputs.project_dir }}/gradlew"
 
-      - name: Read publication task name
-        id: task
+      - name: Check the project applies the staging script
         shell: bash
         run: |
           set -euo pipefail
-          cd "source/${{ github.event.inputs.project_dir }}"
-          task="$(./gradlew -q tasks --all --console=plain 2>/dev/null \
-            | grep -oE 'publish[A-Za-z]*PublicationTo[A-Za-z]*Repository' \
-            | grep -v MavenLocal || true)"
-          if [ -z "$task" ]; then
-            echo "::error::源码里没有 maven-publish 的发布任务（需要 apply gradle/scripts/publish-mymaven.gradle）"
+          project="source/${{ github.event.inputs.project_dir }}"
+          if [ ! -f "$project/gradle/scripts/publish-mymaven.gradle" ]; then
+            echo "::error::$project 里没有 gradle/scripts/publish-mymaven.gradle，无法暂存产物"
             exit 1
           fi
-          echo "name=$task" >> "$GITHUB_OUTPUT"
+          if ! grep -q 'publish-mymaven.gradle' "$project/build.gradle"; then
+            echo "::error::$project/build.gradle 没有 apply gradle/scripts/publish-mymaven.gradle"
+            exit 1
+          fi
 
       - name: Stage artifacts
         shell: bash
         run: |
           set -euo pipefail
           cd "source/${{ github.event.inputs.project_dir }}"
-          ./gradlew "${{ steps.task.outputs.name }}" -Ppublish_to_mymaven=true --console=plain
+          # 任务名由 publish-mymaven.gradle 固定：publication 叫 myMaven，仓库叫 MyMavenStage。
+          ./gradlew publishMyMavenPublicationToMyMavenStageRepository \
+            -Ppublish_to_mymaven=true --console=plain
 
       - name: Copy into maven/
         shell: bash
@@ -127,8 +128,8 @@ jobs:
           git commit -m "Publish ${{ github.event.inputs.group }}:${{ github.event.inputs.artifact }}:${{ steps.inputs.outputs.version }}"
           git push origin HEAD:main
 
+      # 只在推送成功后输出，避免失败的运行也显示“已发布”。
       - name: Summary
-        if: always()
         run: |
           {
             echo "### 已发布"
