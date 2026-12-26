@@ -3,12 +3,13 @@
   <groupId>dev.xy177.worldedit</groupId>
   <artifactId>worldedit-forge-mc1.12.2</artifactId>
   <versioning>
-    <latest>6.1.2-dev-89322ee1</latest>
-    <release>6.1.2-dev-89322ee1</release>
+    <latest>6.1.2-dev-99e59410</latest>
+    <release>6.1.2-dev-99e59410</release>
     <versions>
       <version>6.1.2-dev-89322ee1</version>
+      <version>6.1.2-dev-99e59410</version>
       <version>6.1.11-dev-4fdf351e</version>
     </versions>
-    <lastUpdated>20261220193257</lastUpdated>
+    <lastUpdated>20261226101926</lastUpdated>
   </versioning>
 </metadata>

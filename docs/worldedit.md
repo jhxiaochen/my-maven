@@ -9,11 +9,11 @@ dev.xy177.worldedit:worldedit-forge-mc1.12.2
 
 ## Builds
 
-Latest build: `6.1.2-dev-89322ee1` (base version 6.1.2, fork commit `89322ee1`). It
-adds block-state property support — `//set minecraft:trapdoor[waterlogged=true]`
-parses, and the properties survive `//copy` / `//paste` / `//stack` — plus
-block-state suggestion hooks on the `World` interface and parametric command
-bindings.
+Latest build: `6.1.2-dev-99e59410` (base version 6.1.2, fork commit `99e59410`).
+It adds generic named block-state input and suggestions, including mixed numeric
+ID/metadata forms, modded blocks, and metadata precedence for properties encoded
+by legacy metadata. It also adds biome, item, tree, direction, snapshot, schematic,
+and command-path completions across WorldEdit commands.
 
 Older builds carry only the fork's height-range extension: `HeightManager`
 extends the minimum and maximum Y of a world, and `MixinForgeWorld` forwards
@@ -21,6 +21,7 @@ extends the minimum and maximum Y of a world, and `MixinForgeWorld` forwards
 
 | Version | Base | Fork commit |
 | --- | --- | --- |
+| `6.1.2-dev-99e59410` | 6.1.2 | `99e59410` |
 | `6.1.2-dev-89322ee1` | 6.1.2 | `89322ee1` |
 | `6.1.11-dev-4fdf351e` | 6.1.11 | `4fdf351e` |
 
@@ -36,7 +37,7 @@ repositories {
 
 dependencies {
     // Compile-time only: this jar is MCP-named, do not remap it.
-    flatCompileOnly 'dev.xy177.worldedit:worldedit-forge-mc1.12.2:6.1.2-dev-89322ee1'
+    flatCompileOnly 'dev.xy177.worldedit:worldedit-forge-mc1.12.2:6.1.2-dev-99e59410'
 }
 ```
 
